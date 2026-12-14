@@ -4,7 +4,6 @@
     { "path": "./packages/detect" },
     { "path": "./packages/core" },
     { "path": "./packages/tui" },
-    { "path": "./packages/cli" },
-    { "path": "./packages/remote" }
+    { "path": "./packages/cli" }
   ]
 }
