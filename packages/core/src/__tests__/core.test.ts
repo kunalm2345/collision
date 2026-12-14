@@ -517,7 +517,11 @@ describe('OAuth PKCE helper', () => {
   it('ignores callback with mismatched state without cancelling active login', async () => {
     const tokenServer = http.createServer((_req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ access_token: 'tok-after-bad-state', token_type: 'Bearer' }));
+      res.end(JSON.stringify({
+        access_token: 'tok-after-bad-state',
+        gateway_token: 'tok-after-bad-state',
+        token_type: 'Bearer',
+      }));
     });
     await new Promise<void>((resolve) => tokenServer.listen(0, '127.0.0.1', resolve));
     const port = (tokenServer.address() as { port: number }).port;
@@ -553,6 +557,7 @@ describe('OAuth PKCE helper', () => {
         },
       );
       expect(result.accessToken).toBe('tok-after-bad-state');
+      expect(result.gatewayToken).toBe(result.accessToken);
     } finally {
       tokenServer.close();
     }

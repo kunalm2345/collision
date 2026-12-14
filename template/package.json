@@ -1,0 +1,7 @@
+{
+  "name": "@your-org/install",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "bin": { "your-product-install": "install.mjs" }
+}

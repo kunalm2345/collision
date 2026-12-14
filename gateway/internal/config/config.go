@@ -8,7 +8,13 @@ import (
 )
 
 type Config struct {
-	ListenAddr string
+	ListenAddr   string
+	PublicURL    string
+	VendorID     string
+	VendorName   string
+	Issuer       string
+	ClientID     string
+	ClientSecret string
 
 	// Upstream provider keys
 	OpenAIAPIKey     string
@@ -49,6 +55,12 @@ var defaultDisposableDomains = []string{
 
 func LoadFromEnv() Config {
 	cfg := Config{
+		PublicURL:              strings.TrimRight(os.Getenv("COLLISION_PUBLIC_URL"), "/"),
+		VendorID:               os.Getenv("COLLISION_VENDOR_ID"),
+		VendorName:             os.Getenv("COLLISION_VENDOR_NAME"),
+		Issuer:                 os.Getenv("COLLISION_OIDC_ISSUER"),
+		ClientID:               os.Getenv("COLLISION_OIDC_CLIENT_ID"),
+		ClientSecret:           os.Getenv("COLLISION_OIDC_CLIENT_SECRET"),
 		ListenAddr:             envOr("COLLISION_LISTEN_ADDR", ":8787"),
 		OpenAIAPIKey:           os.Getenv("OPENAI_API_KEY"),
 		AnthropicAPIKey:        os.Getenv("ANTHROPIC_API_KEY"),
@@ -56,7 +68,7 @@ func LoadFromEnv() Config {
 		OpenAIBaseURL:          envOr("OPENAI_BASE_URL", "https://api.openai.com"),
 		AnthropicBaseURL:       envOr("ANTHROPIC_BASE_URL", "https://api.anthropic.com"),
 		OpenRouterBaseURL:      envOr("OPENROUTER_BASE_URL", "https://openrouter.ai/api"),
-		TokenSigningSecret:     envOr("COLLISION_TOKEN_SECRET", "dev-insecure-change-me"),
+		TokenSigningSecret:     os.Getenv("COLLISION_TOKEN_SECRET"),
 		AdminAPIKey:            os.Getenv("COLLISION_ADMIN_KEY"),
 		DefaultTokenTTL:        time.Duration(envInt("COLLISION_TOKEN_TTL_SECONDS", 900)) * time.Second,
 		MaxTurnsPerRun:         envInt("COLLISION_MAX_TURNS_PER_RUN", 100),

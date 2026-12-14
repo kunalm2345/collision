@@ -117,7 +117,10 @@ export async function runCollision(
           options.oauthOptions?.onAuthUrl?.(url);
         },
       });
-      oauthAccessToken = oauthResult.accessToken;
+      // The bundled gateway returns its run token in both fields. It is scoped to model calls.
+      if (oauthResult.accessToken !== oauthResult.gatewayToken) {
+        oauthAccessToken = oauthResult.accessToken;
+      }
       effectiveGatewayToken = oauthResult.gatewayToken ?? effectiveGatewayToken;
     }
 
@@ -132,7 +135,7 @@ export async function runCollision(
           const mcpToken =
             options.mcpTokens?.[server.id] ??
             (server.auth === 'bearer'
-              ? oauthAccessToken ?? effectiveGatewayToken
+              ? oauthAccessToken
               : undefined);
           const conn = await connectMcpServer(server, mcpToken);
           connectedMcp.push(conn);

@@ -2,7 +2,9 @@ package proxy_test
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -22,6 +24,7 @@ func TestGatewayMintAndProxyWithAntiSpam(t *testing.T) {
 	}))
 	defer upstream.Close()
 
+	hash := fmt.Sprintf("%x", sha256.Sum256([]byte("setup")))
 	cfg := config.Config{
 		AnthropicAPIKey:        "upstream-anth-key",
 		AnthropicBaseURL:       upstream.URL,
@@ -33,7 +36,7 @@ func TestGatewayMintAndProxyWithAntiSpam(t *testing.T) {
 		MaxRequestsPerMinUser:  10,
 		MaxConcurrentPerUser:   2,
 		AllowedModels:          map[string]bool{"claude-sonnet-4-5": true},
-		AllowedPromptHashes:    map[string]bool{"hash-ok": true},
+		AllowedPromptHashes:    map[string]bool{hash: true},
 		BlockedEmailDomains:    map[string]bool{"mailinator.com": true},
 		RequirePromptHashMatch: true,
 	}
@@ -64,10 +67,10 @@ func TestGatewayMintAndProxyWithAntiSpam(t *testing.T) {
 		t.Fatalf("expected token in response, got %s", rec.Body.String())
 	}
 
-	// 3. Wrong prompt hash is rejected
+	// 3. An approved header with no matching prompt is rejected
 	badHashReq := httptest.NewRequest(http.MethodPost, "/v1/messages", bytes.NewBufferString(`{"model":"claude-sonnet-4-5"}`))
 	badHashReq.Header.Set("Authorization", "Bearer "+mintResp.Token)
-	badHashReq.Header.Set("X-Collision-Prompt-Hash", "tampered")
+	badHashReq.Header.Set("X-Collision-Prompt-Hash", hash)
 	rec = httptest.NewRecorder()
 	gw.ServeHTTP(rec, badHashReq)
 	if rec.Code != http.StatusForbidden {
@@ -76,9 +79,9 @@ func TestGatewayMintAndProxyWithAntiSpam(t *testing.T) {
 
 	// 4. Two valid requests succeed, 3rd hits per-run turn budget (MaxTurnsPerRun=2)
 	for i := 1; i <= 3; i++ {
-		req := httptest.NewRequest(http.MethodPost, "/v1/messages", bytes.NewBufferString(`{"model":"claude-sonnet-4-5"}`))
+		req := httptest.NewRequest(http.MethodPost, "/v1/messages", bytes.NewBufferString(`{"model":"claude-sonnet-4-5","system":[{"type":"text","text":"setup"}]}`))
 		req.Header.Set("Authorization", "Bearer "+mintResp.Token)
-		req.Header.Set("X-Collision-Prompt-Hash", "hash-ok")
+		req.Header.Set("X-Collision-Prompt-Hash", hash)
 		rec = httptest.NewRecorder()
 		gw.ServeHTTP(rec, req)
 		if i <= 2 && rec.Code != http.StatusOK {

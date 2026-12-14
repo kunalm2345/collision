@@ -2,8 +2,10 @@ package proxy
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -42,7 +44,9 @@ func NewServer(cfg config.Config) *Server {
 	}
 
 	s.mux.HandleFunc("GET /healthz", s.handleHealth)
-	s.mux.HandleFunc("POST /v1/tokens", s.handleMintToken)
+	if cfg.AdminAPIKey != "" {
+		s.mux.HandleFunc("POST /v1/tokens", s.handleMintToken)
+	}
 	s.mux.HandleFunc("POST /v1/messages", s.handleProxy("anthropic"))
 	s.mux.HandleFunc("POST /v1/responses", s.handleProxy("openai"))
 	s.mux.HandleFunc("POST /v1/chat/completions", s.handleProxy("auto"))
@@ -74,11 +78,9 @@ type mintTokenRequest struct {
 }
 
 func (s *Server) handleMintToken(w http.ResponseWriter, r *http.Request) {
-	if s.cfg.AdminAPIKey != "" {
-		if bearerToken(r) != s.cfg.AdminAPIKey {
-			writeError(w, http.StatusUnauthorized, "invalid admin key")
-			return
-		}
+	if bearerToken(r) != s.cfg.AdminAPIKey {
+		writeError(w, http.StatusUnauthorized, "invalid admin key")
+		return
 	}
 
 	var req mintTokenRequest
@@ -128,17 +130,19 @@ func (s *Server) handleProxy(defaultProvider string) http.HandlerFunc {
 			return
 		}
 
-		if err := s.guard.CheckPromptHash(r.Header.Get("X-Collision-Prompt-Hash")); err != nil {
-			writeError(w, http.StatusForbidden, err.Error())
-			return
-		}
-
 		bodyBytes, err := io.ReadAll(io.LimitReader(r.Body, 4*1024*1024))
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "failed to read request body")
 			return
 		}
 
+		if s.cfg.RequirePromptHashMatch || len(s.cfg.AllowedPromptHashes) > 0 {
+			hash := promptHash(r.URL.Path, bodyBytes)
+			if hash == "" || hash != r.Header.Get("X-Collision-Prompt-Hash") || s.guard.CheckPromptHash(hash) != nil {
+				writeError(w, http.StatusForbidden, "system prompt is not approved")
+				return
+			}
+		}
 		var peek struct {
 			Model string `json:"model"`
 		}
@@ -149,10 +153,12 @@ func (s *Server) handleProxy(defaultProvider string) http.HandlerFunc {
 			return
 		}
 
-		release, err := s.guard.Acquire(clientIP(r), claims.UserID, claims.RunID, claims.MaxTurns)
+		release, err := s.guard.Acquire(clientIP(r), claims.UserID, claims.RunID, claims.MaxTurns, claims.Exp)
 		if err != nil {
 			status := http.StatusTooManyRequests
-			if errors.Is(err, antispam.ErrTurnBudget) {
+			if errors.Is(err, antispam.ErrExpired) {
+				status = http.StatusUnauthorized
+			} else if errors.Is(err, antispam.ErrTurnBudget) {
 				status = http.StatusPaymentRequired
 			}
 			writeError(w, status, err.Error())
@@ -196,6 +202,52 @@ func (s *Server) handleProxy(defaultProvider string) http.HandlerFunc {
 			}
 		}
 	}
+}
+
+// Bind optional admission to the system text in the upstream request.
+func promptHash(route string, body []byte) string {
+	var payload struct {
+		System       json.RawMessage `json:"system"`
+		Instructions string          `json:"instructions"`
+		Messages     []struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+	}
+	if json.Unmarshal(body, &payload) != nil {
+		return ""
+	}
+	var content json.RawMessage
+	switch route {
+	case "/v1/messages":
+		content = payload.System
+	case "/v1/chat/completions":
+		for _, message := range payload.Messages {
+			if message.Role == "system" || message.Role == "developer" {
+				if content != nil {
+					return ""
+				}
+				content = message.Content
+			}
+		}
+	case "/v1/responses":
+		if payload.Instructions == "" {
+			return ""
+		}
+		return fmt.Sprintf("%x", sha256.Sum256([]byte(payload.Instructions)))
+	}
+	var prompt string
+	if json.Unmarshal(content, &prompt) != nil {
+		var blocks []struct{ Type, Text string }
+		if json.Unmarshal(content, &blocks) != nil || len(blocks) != 1 || blocks[0].Type != "text" {
+			return ""
+		}
+		prompt = blocks[0].Text
+	}
+	if prompt == "" {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(prompt)))
 }
 
 func resolveProvider(defaultProvider, headerProvider, model string, cfg config.Config) string {
@@ -267,9 +319,6 @@ func bearerToken(r *http.Request) string {
 }
 
 func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		return strings.TrimSpace(strings.Split(xff, ",")[0])
-	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
