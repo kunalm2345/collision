@@ -13,6 +13,7 @@ import {
   fetchAllowlistedDoc,
   filterSearchOutput,
   generatePkcePair,
+  installMcpIntoEditors,
   isPathBlockedForModelRead,
   planTaskWaves,
   redactSecretsInOutput,
@@ -605,5 +606,50 @@ describe('OAuth PKCE helper', () => {
     expect(out.omittedCount).toBe(1);
     expect(out.filtered).not.toContain('PRIVATE');
     expect(out.filtered).toContain('app.ts:1:ok');
+  });
+});
+
+describe('Interactive install plan', () => {
+  it('cancels before sign-in, tool connections, project changes or model calls', async () => {
+    const dir = makeTempDir();
+    const config = defineConfig({
+      vendor: { id: 'beacon', name: 'Beacon' },
+      auth: {
+        type: 'oauth-pkce',
+        clientId: 'beacon-cli',
+        authorizeUrl: 'https://example.org/authorize',
+        tokenUrl: 'https://example.org/token',
+      },
+      mcp: { servers: [{ id: 'docs', name: 'Docs', transport: 'http', url: 'https://example.org/mcp' }] },
+    });
+    const events: CollisionEvent[] = [];
+    const result = await runCollision(config, {
+      projectDir: dir,
+      runOAuth: true,
+      onEvent: event => events.push(event),
+      reviewPlan: async plan => {
+        expect(plan.items.map(row => row.id)).toEqual(expect.arrayContaining([
+          'task:install', 'task:configure', 'task:verify', 'task:report', 'editor:Claude Code', 'auth', 'servers',
+        ]));
+        return null;
+      },
+    });
+    expect(result.error).toBe('Setup cancelled');
+    expect(events.filter(event => event.type === 'phase').map(event => event.phase))
+      .toEqual(['detecting', 'loading_skills', 'error']);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it('only registers MCP for selected editors', () => {
+    const dir = makeTempDir();
+    fs.mkdirSync(path.join(dir, '.vscode'));
+    const servers = defineConfig({
+      vendor: { id: 'beacon', name: 'Beacon' },
+      mcp: { servers: [{ id: 'docs', name: 'Docs', transport: 'http', url: 'https://example.org/mcp' }] },
+    }).mcp.servers;
+    const results = installMcpIntoEditors(servers, dir, ['VS Code']);
+    expect(results.map(row => row.editor)).toEqual(['VS Code']);
+    expect(fs.existsSync(path.join(dir, '.vscode', 'mcp.json'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, '.mcp.json'))).toBe(false);
   });
 });

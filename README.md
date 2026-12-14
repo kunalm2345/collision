@@ -59,6 +59,8 @@ Run a dry-run against any local repository using the starter template:
 node packages/cli/dist/bin.js run --config ./template/collision.config.json --dir . --dry-run
 ```
 
+For an interactive install, omit `--dry-run`. Review the project tasks, matching skills and MCP editor targets before signing in. Use ↑/↓ to move and Space to toggle a task or editor. Selecting a task includes its prerequisites. Press Enter to install or Esc to cancel.
+
 ## Running the Go Gateway
 
 ```bash
