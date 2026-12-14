@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildAuthorizeUrl,
   checkBashCommand,
@@ -651,5 +651,30 @@ describe('Interactive install plan', () => {
     expect(results.map(row => row.editor)).toEqual(['VS Code']);
     expect(fs.existsSync(path.join(dir, '.vscode', 'mcp.json'))).toBe(true);
     expect(fs.existsSync(path.join(dir, '.mcp.json'))).toBe(false);
+  });
+
+  it('preserves existing Codex settings across repeated installs', () => {
+    const dir = makeTempDir();
+    const config = path.join(dir, 'config.toml');
+    const existing = '# keep\n[mcp_servers.other]\ncommand = "other"\n';
+    fs.writeFileSync(config, existing);
+    const servers = defineConfig({
+      vendor: { id: 'beacon', name: 'Beacon' },
+      mcp: { servers: [{ id: 'docs', name: 'Docs', url: 'https://example.org/mcp' }] },
+    }).mcp.servers;
+    vi.stubEnv('CODEX_HOME', dir);
+    try {
+      installMcpIntoEditors(servers, dir, []);
+      expect(fs.readFileSync(config, 'utf8')).toBe(existing);
+      installMcpIntoEditors(servers, dir, ['Codex']);
+      const updated = fs.readFileSync(config, 'utf8');
+      expect(updated).toContain(existing);
+      expect(updated).toContain('[mcp_servers.docs]');
+      expect(updated).toContain('https://example.org/mcp');
+      installMcpIntoEditors(servers, dir, ['Codex']);
+      expect(fs.readFileSync(config, 'utf8')).toBe(updated);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

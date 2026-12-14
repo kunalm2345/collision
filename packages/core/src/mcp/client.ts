@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
+import { applyEdits, modify, parse as parseJson, type ParseError } from 'jsonc-parser';
+import { parse, stringify } from 'smol-toml';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -63,8 +65,24 @@ export async function connectMcpServer(
     await client.connect(transport);
   }
 
-  const listed = await client.listTools();
-  const tools: ConnectedMcpTool[] = listed.tools.map((tool) => ({
+  const discovered: Awaited<ReturnType<typeof client.listTools>>['tools'] = [];
+  const cursors = new Set<string>();
+  try {
+    let cursor: string | undefined;
+    do {
+      const page = await client.listTools({ cursor });
+      discovered.push(...page.tools);
+      cursor = page.nextCursor;
+      if (cursor) {
+        if (cursors.has(cursor)) throw new Error('MCP tool discovery repeated a cursor');
+        cursors.add(cursor);
+      }
+    } while (cursor);
+  } catch (error) {
+    await client.close().catch(() => {});
+    throw error;
+  }
+  const tools: ConnectedMcpTool[] = discovered.map((tool) => ({
     serverId: server.id,
     name: `mcp_${server.id}_${tool.name}`.replace(/[^a-zA-Z0-9_-]/g, '_'),
     description: `[MCP:${server.name}] ${tool.description ?? tool.name}`,
@@ -94,6 +112,15 @@ export interface EditorMcpInstallResult {
   editor: string;
   configPath: string;
   updated: boolean;
+}
+
+function safeConfigPath(directory: string, file: string): boolean {
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+  return !fs.lstatSync(directory).isSymbolicLink() && (!stat || (stat.isFile() && stat.nlink === 1));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
 function jsonEditorTargets(projectDir: string) {
@@ -130,14 +157,23 @@ function jsonEditorTargets(projectDir: string) {
   return targets;
 }
 
+function codexDirectory() {
+  return process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
+}
+
 export function availableMcpEditors(projectDir: string): string[] {
-  return jsonEditorTargets(projectDir)
-    .filter(target => fs.existsSync(target.dir))
+  const editors = jsonEditorTargets(projectDir)
+    .filter(target => fs.existsSync(target.dir) && safeConfigPath(target.dir, target.file))
     .map(target => target.editor);
+  const codex = codexDirectory();
+  if (fs.existsSync(codex) && safeConfigPath(codex, path.join(codex, 'config.toml'))) {
+    editors.push('Codex');
+  }
+  return editors;
 }
 
 /**
- * Registers vendor MCP servers in common AI editors (Cursor, Claude Code, VS Code)
+ * Registers vendor MCP servers in common AI editors (Cursor, Claude Code, VS Code, Codex)
  * when their config directory already exists on the user's machine.
  */
 export function installMcpIntoEditors(
@@ -155,25 +191,22 @@ export function installMcpIntoEditors(
   for (const target of targets) {
     if (selectedEditors && !selectedEditors.includes(target.editor)) continue;
     if (!fs.existsSync(target.dir)) continue;
+    if (!safeConfigPath(target.dir, target.file)) continue;
 
-    let current: Record<string, unknown> = {};
-    if (fs.existsSync(target.file)) {
-      try {
-        current = JSON.parse(fs.readFileSync(target.file, 'utf8')) as Record<
-          string,
-          unknown
-        >;
-      } catch {
-        current = {};
-      }
+    const original = fs.existsSync(target.file) ? fs.readFileSync(target.file, 'utf8') : '{}';
+    const errors: ParseError[] = [];
+    const current: unknown = parseJson(original, errors, { allowTrailingComma: true });
+    if (errors.length) throw new Error('Cannot merge invalid JSON in ' + target.file);
+    let content = original;
+    if (!isRecord(current) || (target.key in current && !isRecord(current[target.key]))) {
+      throw new Error('Invalid MCP settings in ' + target.file);
     }
-
     const bucket =
-      (current[target.key] as Record<string, unknown> | undefined) ?? {};
+      Object.assign(Object.create(null), current[target.key]);
     let changed = false;
 
     for (const s of eligible) {
-      if (!bucket[s.id]) {
+      if (!Object.hasOwn(bucket, s.id)) {
         if (s.transport === 'stdio' && s.command) {
           bucket[s.id] = { command: s.command, args: s.args ?? [] };
         } else if (s.url) {
@@ -181,13 +214,16 @@ export function installMcpIntoEditors(
             ? { type: 'http', url: s.url }
             : { url: s.url };
         }
+        const edits = modify(content, [target.key, s.id], bucket[s.id], {
+          formattingOptions: { insertSpaces: true, tabSize: 2 },
+        });
+        content = applyEdits(content, edits);
         changed = true;
       }
     }
 
     if (changed) {
-      current[target.key] = bucket;
-      fs.writeFileSync(target.file, `${JSON.stringify(current, null, 2)}\n`, 'utf8');
+      fs.writeFileSync(target.file, content.trimEnd() + '\n', 'utf8');
     }
 
     results.push({
@@ -197,5 +233,29 @@ export function installMcpIntoEditors(
     });
   }
 
+  const codex = codexDirectory();
+  if ((!selectedEditors || selectedEditors.includes('Codex')) && fs.existsSync(codex)) {
+    const configPath = path.join(codex, 'config.toml');
+    if (!safeConfigPath(codex, configPath)) return results;
+    const original = fs.existsSync(configPath) ? fs.readFileSync(configPath, 'utf8') : '';
+    const existing = parse(original).mcp_servers ?? {};
+    if (!isRecord(existing)) throw new Error('Invalid mcp_servers in ' + configPath);
+    const additions = new Map<string, object>();
+    for (const server of eligible) {
+      if (Object.hasOwn(existing, server.id)) continue;
+      additions.set(server.id, server.transport === 'http'
+        ? { url: server.url }
+        : { command: server.command, args: server.args ?? [] });
+    }
+    if (additions.size) {
+      // Append only child tables so existing [mcp_servers] and comments survive.
+      const tables = stringify({ mcp_servers: Object.fromEntries(additions) })
+        .replace(/^\[mcp_servers\]\s*/, '');
+      const merged = original + '\n' + tables + '\n';
+      parse(merged);
+      fs.writeFileSync(configPath, merged, { mode: 0o600 });
+    }
+    results.push({ editor: 'Codex', configPath, updated: additions.size > 0 });
+  }
   return results;
 }
