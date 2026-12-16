@@ -2,7 +2,7 @@
 id: nextjs-setup
 title: Next.js Integration
 description: Install and initialize Your Product in a Next.js App Router or Pages Router project
-frameworks: [nextjs]
+framework: nextjs
 ---
 
 # Next.js Integration Guide

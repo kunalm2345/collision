@@ -161,6 +161,7 @@ export async function exchangeAuthorizationCode(
 
   const data = (await res.json()) as {
     access_token?: string;
+    gateway_token?: string;
     token_type?: string;
     refresh_token?: string;
     expires_in?: number;
@@ -172,6 +173,7 @@ export async function exchangeAuthorizationCode(
 
   const result: OAuthTokenResult = {
     accessToken: data.access_token,
+    gatewayToken: data.gateway_token,
     tokenType: data.token_type ?? 'Bearer',
     refreshToken: data.refresh_token,
     expiresIn: data.expires_in,
