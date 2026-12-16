@@ -1,38 +1,102 @@
-# Build your product’s installer agent
+# Set up Collision for your project
 
-Read this once in a Collision fork with access to the product repository. Your job is to ship a branded CLI and a gateway the product team can host. Work in the fork. Use the product repo as evidence and a separate, disposable app as the customer project.
+Read this once in a fork of `kunalm2345/collision` alongside your product repository (for example, `../my-product`). Your goal is to customize the fork so you can publish a branded npm CLI (such as `npx @acme/install`) and host its Go gateway.
 
-The customer runs one command such as `npx @acme/install` from their app. The CLI runs the Pi agent and tools locally. The team’s remote gateway handles browser sign-in and model requests. Skills are instructions inside the agent. The customer only needs Node.js 22.19+, npm and any prerequisites of the product itself.
+Look at `template/` for a working starter and ideas for config, skills, and CLI wiring. `pnpm build:installer` bundles `packages/` and `template/` into `dist/installer/`.
 
-## Trace one working integration
+## Prerequisites
 
-1. Read workspace manifests, release jobs, exports, public docs, examples and tests. Follow a real customer import or API call from installation to an observable result. In a monorepo, identify the published SDK and its supported versions. Check the package name against a working example.
-2. Record the runtime, framework variants, initialization location, public and private environment variable names, account steps and a verification command. Check whether the integration already exists before installing or editing.
-3. Use only product tools and MCP endpoints supported by public integration evidence. An editor config or internal release workflow alone is insufficient. If multiple SDKs are equally plausible, ask the team which one to target. Flag missing facts and leave deployment values that require the owner clearly marked.
+- **Local tooling:** Node.js 22.19+, pnpm 10.34.5, npm, and Go 1.24+.
+- **Checkouts:** A fork of `kunalm2345/collision` and access to your product repository.
+- **To deploy:**
+  - An HTTPS origin for the gateway (for example, `https://install.acme.com`).
+  - A confidential OpenID Connect (OIDC) web client (or an existing backend that mints tokens with `COLLISION_ADMIN_KEY`).
+  - An upstream LLM API key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `OPENROUTER_API_KEY`).
+  - An npm scope/package name to publish the installer CLI.
 
-## Customize the fork
+## Step 1: Inspect the product repository
 
-- Set the npm name, version and single binary name in `template/package.json`. Keep the bin target `install.mjs`. For example, use `@acme/install` and `acme-install`. The entry point in `template/install.mjs` loads the packaged config and calls `createInstaller` in the customer’s working directory.
-- Edit `template/collision.config.json`. Set `vendor.id`, `vendor.name`, tagline, public docs URLs and `prompts.system`. Replace the example origin and client ID as described below. Remove unsupported examples. Keep secrets and private source out of the npm package.
-- Rewrite `template/skills/generic.md` with the exact install command for each supported package manager, imports, initialization code, file placement and success check. Include how to update an existing setup without duplicate initialization. Add or remove framework examples such as `nextjs.md` to match support. Each Markdown file uses frontmatter with a unique `id`, a `description` and optional `framework`, `variant` or `ecosystem` filters from project detection.
-- Start with the built-in install, configure, verify and report tasks. For a different workflow set `prompts.tasks` to the complete graph. Each task needs `id`, `label` and `prompt`. Use `dependsOn` for ordering, `skills` for required skill IDs and `allowedTools` to restrict tools per task. For example, a read-only inspection task can use `["read", "find", "grep", "ls", "load_skill"]`. Keep private SDK credentials server-side. Use `check_env_keys`, `ask_user` with `secret: true` and `set_env_values` for local secrets.
-- Add product tools through `mcp.servers`. For a public Streamable HTTP endpoint, an example entry is `{"id":"acme","name":"Acme","transport":"http","url":"https://mcp.acme.example/mcp","installInEditors":false}`. A tool named `docs` becomes `mcp_acme_docs`. Enable both `mcp.installIntoEditors` and the server’s `installInEditors` if customers should register it. Pass `--no-mcp-install` to skip editor changes. Keep product API and MCP authorization separate from the gateway run token.
+Before editing the fork, read the product repo's manifests, exports, docs, examples, and tests to gather verified facts:
 
-## Connect the hosted service
+1. **Published SDK:** Exact package name(s), supported runtimes/versions, and install commands. Ignore private workspace roots and internal demo apps.
+2. **Integration pattern:** Supported frameworks, exact imports, initialization code, file placement, and how to update an existing setup without duplicates.
+3. **Configuration and verification:** Required environment variable names (never commit real secrets), any account/project steps, and a concrete command or check that proves the integration works.
+4. **Public MCP (optional):** Only include an MCP server if the product ships a public integration MCP endpoint.
 
-1. Choose an HTTPS origin, for example `https://install.acme.example`. Set `provider.kind` to `gateway`, `provider.gatewayUrl` to that origin and `auth.type` to `oauth-pkce`. Set `auth.authorizeUrl` and `auth.tokenUrl` to the origin plus `/oauth/authorize` and `/oauth/token`. For vendor ID `acme`, use CLI client ID `acme-cli`. Keep the default loopback callback.
-2. Customize `gateway/internal/login/authorize.html`. Register a confidential web client with the team’s OpenID Connect provider. Enable authorization code with S256, scopes `openid email` and verified email. Register the exact HTTPS callback at `/oauth/callback` on the chosen origin. Limit access in the identity provider to eligible customers.
-3. Set `COLLISION_PUBLIC_URL`, `COLLISION_VENDOR_ID` and `COLLISION_VENDOR_NAME` to match the CLI. Configure `COLLISION_OIDC_ISSUER`, `COLLISION_OIDC_CLIENT_ID` and `COLLISION_OIDC_CLIENT_SECRET` from the web client. Store secrets in the deployment’s secret manager, including a random `COLLISION_TOKEN_SECRET` of at least 32 bytes.
-4. Choose `provider.model` and supply its key on the gateway. The example uses `openai/gpt-4.1-mini` with `OPENAI_API_KEY`. Alternatives use `anthropic/` with `ANTHROPIC_API_KEY` or `openrouter/` with `OPENROUTER_API_KEY`. Set `COLLISION_ALLOWED_MODELS` to the comma-separated model IDs with the first provider prefix removed.
-5. From `gateway/` run `go test -race ./...` and `go build -o bin/collision-gateway ./cmd/collision-gateway` with Go 1.24+. For containers use `docker build -t installer-gateway .`. Host one instance behind HTTPS on port 8787. Login state and run budgets live in memory. Route `/oauth/*` and `/v1/*`, preserve cookies and query strings, disable streaming response buffering and check `/healthz`. For per-client quotas behind a proxy, set `COLLISION_TRUSTED_PROXY_CIDR` to the immediate proxy network and overwrite `X-Real-IP` at that proxy.
+## Step 2: Files to change
 
-An existing backend can instead set `COLLISION_ADMIN_KEY` on the gateway and mint run tokens server-side via `POST /v1/tokens` with admin bearer authentication and JSON fields `run_id`, `user_id`, `email` and `vendor_id`. Set `auth.gatewayExchangeUrl` to the product backend endpoint that exchanges the signed-in user’s access token for a JSON response containing `token`.
+| File | What to change |
+| --- | --- |
+| `template/package.json` | Set `name` (e.g. `@acme/install`), `version`, and one `bin` entry pointing to `install.mjs` (e.g. `"acme-install": "install.mjs"`). |
+| `template/collision.config.json` | Replace placeholder vendor metadata, OAuth URLs, gateway URL, model, system prompt, optional task graph, and MCP servers. See details below. |
+| `template/skills/generic.md` | Rewrite with your SDK's install commands, imports, initialization, env handling, idempotency rules, and verification command. |
+| `template/skills/nextjs.md` | Update for Next.js (or replace/add framework files in `template/skills/*.md` to match the frameworks you support). |
+| `gateway/internal/login/authorize.html` | Update branding, copy, and styles on the OAuth consent page. |
+| `template/install.mjs` | Optional. Only edit if you need extra CLI flags; by default it loads `collision.config.json` and runs `createInstaller(config)`. |
 
-## Test and hand off
+### `template/collision.config.json` fields
 
-From the fork root, use pnpm 10.34.5. Replace the example path with the disposable app.
+- `vendor`: Set `id` (lowercase slug, e.g. `acme`), `name`, `tagline`, `docsUrl`, and `llmsTxtUrl`.
+- `auth`: Set `type` to `"oauth-pkce"`, `clientId` to `"<vendor.id>-cli"`, `authorizeUrl` to `"https://<origin>/oauth/authorize"`, and `tokenUrl` to `"https://<origin>/oauth/token"`. Keep the default loopback callback.
+- `provider`: Set `kind` to `"gateway"`, `gatewayUrl` to `"https://<origin>"`, and `model` to `"openai/gpt-4.1-mini"`, `"anthropic/claude-sonnet-4-5"`, or `"openrouter/<model>"`.
+- `prompts`: Set `system` and `extraRules`. To customize the default `install` -> `configure` -> `verify` -> `report` task graph, set `prompts.tasks` with `id`, `label`, `prompt`, `dependsOn`, `skills`, and optional `allowedTools`.
+- `mcp`: Add public Streamable HTTP servers under `servers` (`id`, `name`, `transport: "http"`, `url`, `installInEditors`). Set `installIntoEditors: true` to register into Claude Code, Codex, and Cursor after setup.
 
-```sh
+### `template/skills/*.md` frontmatter
+
+Each Markdown file in `template/skills/` uses frontmatter with a unique `id`, a `description`, and optional filters from project detection (`framework`, `variant`, `ecosystem`):
+
+```markdown
+---
+id: nextjs-setup
+description: Install and initialize Acme in a Next.js app
+framework: nextjs
+---
+```
+
+In skill instructions, use `check_env_keys`, `ask_user` (with `secret: true`), and `set_env_values` for local credentials so secrets never enter model context.
+
+## Step 3: Configure and deploy the Go gateway
+
+1. **Register an OIDC web client** with your identity provider:
+   - Type: confidential web client
+   - Flow: authorization code with PKCE `S256`
+   - Scopes: `openid email` (require verified email)
+   - Redirect URI: `<COLLISION_PUBLIC_URL>/oauth/callback`
+
+2. **Set gateway environment variables** in your deployment secret manager:
+
+| Variable | Value |
+| --- | --- |
+| `COLLISION_PUBLIC_URL` | Public HTTPS origin matching `provider.gatewayUrl` (no trailing slash) |
+| `COLLISION_VENDOR_ID` | Matches `vendor.id` in `collision.config.json` |
+| `COLLISION_VENDOR_NAME` | Matches `vendor.name` (shown on the OAuth page) |
+| `COLLISION_OIDC_ISSUER` | OIDC issuer HTTPS URL |
+| `COLLISION_OIDC_CLIENT_ID` | OIDC web client ID |
+| `COLLISION_OIDC_CLIENT_SECRET` | OIDC web client secret |
+| `COLLISION_TOKEN_SECRET` | Random signing secret (at least 32 bytes) |
+| `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `OPENROUTER_API_KEY` | Upstream key matching `provider.model` |
+| `COLLISION_ALLOWED_MODELS` | Comma-separated model IDs without the first provider prefix (e.g. `gpt-4.1-mini`) |
+| `COLLISION_TRUSTED_PROXY_CIDR` | Immediate reverse proxy CIDR when behind a proxy (overwrite `X-Real-IP` at that proxy) |
+| `COLLISION_ADMIN_KEY` | Optional. Enables backend token minting via `POST /v1/tokens` (pair with `auth.gatewayExchangeUrl`) |
+
+3. **Build and deploy:**
+
+```bash
+cd gateway
+go test -race ./...
+go build -o bin/collision-gateway ./cmd/collision-gateway
+# Or build the container:
+docker build -t installer-gateway .
+```
+
+Run one instance behind HTTPS on port `8787` (login state and turn budgets live in memory). Route `/oauth/*` and `/v1/*`, preserve cookies and query strings, disable streaming response buffering, and check `/healthz`.
+
+## Step 4: Build, test, and publish
+
+Run from the fork root against a disposable sample app (for example, `../sample-app`):
+
+```bash
 pnpm install --frozen-lockfile
 pnpm build:installer
 pnpm typecheck
@@ -42,6 +106,17 @@ npm pack ./dist/installer --dry-run
 npm pack ./dist/installer
 ```
 
-Inspect the package contents. From the sample app run `npx --yes --package=/absolute/path/to/acme-install-0.1.0.tgz acme-install --dry-run` using the actual archive and binary names. Check detection, matched skills and task order. Repeat without `--dry-run` against staging, sign in and verify the SDK works using the product-specific check. Run again and inspect the diff for duplicate edits. If staging is unavailable, report which steps still need a live account or service.
+Test the packed tarball from the sample app:
 
-Give the team the package path, exact customer command, evidence for integration choices, test results and remaining configuration. Once approved for release, publish from `dist/installer/` with `npm publish --access public` and put the branded `npx` command in the product quickstart.
+```bash
+npx --yes --package=/absolute/path/to/acme-install-0.1.0.tgz acme-install --dry-run
+```
+
+1. Verify framework detection, matched skills, and task order in the dry run.
+2. Run without `--dry-run` against staging, sign in, and confirm the SDK integration passes its verification check.
+3. Run a second time and check `git diff` to confirm no duplicate edits.
+4. Publish from `dist/installer/` when ready:
+
+```bash
+(cd dist/installer && npm publish --access public)
+```
