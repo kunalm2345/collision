@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Collision | AI install agents for developer tools</title>
-  <meta name="description" content="Build an AI installer for your SDK with Collision. Try a simulated install in a Next.js project and see what Collision includes.">
+  <meta name="description" content="Build an AI installer agent for your developer tool. Your users run one command in their codebase, sign in with your OAuth and let your install agent configure your SDK on their machine.">
   <link rel="icon" href="mark.png">
   <link rel="preload" href="geist.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="geist-mono.woff2" as="font" type="font/woff2" crossorigin>
@@ -17,7 +17,7 @@
     <a href="#" aria-label="Collision home"><img src="mark.png" width="42" height="30" alt=""></a>
     <nav>
       <a href="#demo">Demo</a>
-      <a href="#features">What you get</a>
+      <a href="#features">Batteries included</a>
       <a class="github" href="https://github.com/kunalm2345/collision" aria-label="Collision on GitHub, 1 star">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <path d="M12 .297a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.23c-3.34.72-4.04-1.41-4.04-1.41-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.2.08 1.84 1.24 1.84 1.24 1.07 1.83 2.8 1.3 3.48.99.11-.78.42-1.3.76-1.6-2.66-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.62-5.49 5.92.43.37.82 1.1.82 2.22v3.29c0 .32.21.7.83.58A12 12 0 0 0 12 .297Z"/>
@@ -35,7 +35,7 @@
     <section class="hero">
       <div>
         <h1>Collision</h1>
-        <p>An open-source framework for building AI agents that install and configure your SDK in a developer’s codebase.</p>
+        <p>Build an AI installer agent for your developer tool. Your users run one command in their codebase, sign in with your OAuth and let your install agent configure your SDK on their machine exactly how you'd do it.</p>
       </div>
       <img src="impact.png" width="720" height="480" alt="Two dithered spheres shattering at the point of impact">
     </section>
@@ -74,15 +74,16 @@
     </section>
 
     <section id="features">
-      <h2>What you get</h2>
+      <h2>Batteries included</h2>
       <ul>
-        <li><strong>A branded CLI.</strong> Ship one <code>npx</code> command that runs in a terminal or headlessly in CI.</li>
-        <li><strong>Project detection.</strong> Collision identifies the framework and package manager, then loads the matching setup instructions from your Markdown files.</li>
-        <li><strong>A local coding agent.</strong> It installs your SDK, edits the app, runs a build or type check, and reports what changed.</li>
-        <li><strong>OAuth and MCP support.</strong> Developers can sign in to your product and let the installer use tools from your MCP server.</li>
-        <li><strong>An optional Go gateway.</strong> Pay for installs with your OpenAI, Anthropic, or OpenRouter key. Choose the models and set a turn limit per install.</li>
+        <li><strong>Pi-based agent loop.</strong> Runs tools and dependency-ordered task graphs locally with <code>.env</code> read fences, a secret vault, and a bash allowlist.</li>
+        <li><strong>OAuth sign-in screen.</strong> Customizable browser consent page with PKCE and OIDC so users sign in with your account system and get short-lived run tokens.</li>
+        <li><strong>Deterministic framework detection.</strong> Identifies the ecosystem, framework, and package manager before calling the model, saving tokens and loading matching skills.</li>
+        <li><strong>Interactive TUI.</strong> Shows a selectable plan of tasks and MCP editors before making changes, plus headless and JSON modes for CI.</li>
+        <li><strong>LLM gateway proxy.</strong> Self-hosted Go proxy for OpenAI, Anthropic, and OpenRouter that keeps your model keys server-side with rate limits and turn budgets.</li>
+        <li><strong>MCP installers.</strong> Connects your MCP server during setup and registers it into Claude Code, Codex, and Cursor while preserving existing configs.</li>
       </ul>
-      <a class="source" href="https://github.com/kunalm2345/collision/tree/main/template">View the installer template ↗</a>
+      <a class="source" href="https://github.com/kunalm2345/collision/blob/main/SETUP.md">Set up Collision with SETUP.md ↗</a>
     </section>
   </main>
   <footer>
