@@ -1,48 +1,52 @@
 # Collision
 
-Build an AI installer for your developer tool. Your customers run one command in their project, sign in with your service and let your agent install, configure and verify your SDK.
+Build an AI installer agent for your developer tool. Your users run one command in their codebase, sign in with your OAuth and let your install agent configure your SDK on their machine exactly how you'd do it.
 
-**[Build your installer with SETUP.md](./SETUP.md)** · [Start from the template](./template/) · [Customize sign-in](./gateway/internal/login/authorize.html)
+Use this prompt:
 
-Fork Collision and open it alongside your product repo. Give your coding agent this prompt once, replacing the path with your product checkout.
+> Read https://github.com/kunalm2345/collision/blob/main/SETUP.md to fork and set up github.com/kunalm2345/collision for my project.
 
-> Read SETUP.md in this fork. Inspect ../my-product to see how customers use our SDK. Customize the installer, skills, tools, MCP connections, OAuth page and gateway. Test the packaged agent in a separate app and show me what I need to host and publish.
+## What is a Collision installer?
 
-## What you ship
+Like PostHog's wizard (`npx @posthog/wizard`), a Collision installer is a branded CLI your users run in one command inside their project (for example, `npx @acme/install`). It runs locally in their terminal and handles the full setup:
 
-For example, if you publish the installer as `@acme/install`, your customer runs this from their app.
+- Detects their framework, runtime, and package manager
+- Opens your OAuth sign-in screen to authorize the run
+- Installs your SDK and wires up initialization following their codebase conventions
+- Configures environment variables without exposing secrets to the model
+- Installs your MCP server into Claude Code, Codex, and Cursor
+- Verifies that the build and integration pass
 
-```sh
-npx @acme/install
-```
+## Why should you use this?
 
-The CLI detects the framework and package manager locally. It opens your hosted sign-in page, then runs a Pi agent in the terminal. The agent uses your bundled instructions and tools to edit the app and run checks. Model requests, including relevant code and tool output, go through your gateway. Your model key stays on the server.
+- **Control the integration quality:** Define the exact prompts, skills, and docs pages the agent reads while installing so a broken integration never becomes a bad first experience.
+- **Increase adoption and product discovery:** Take developers from zero to a working SDK integration in one command instead of making them read docs and copy boilerplate.
+- **No BYOK friction:** Route model calls through your own gateway with your API key, allowed models, rate limits, and turn budgets.
 
-| You customize | Collision provides |
+## Batteries Included
+
+| Feature | What it is and why |
 | --- | --- |
-| npm name, branding, SDK setup and verification | [CLI template](./template/), [terminal UI](./packages/tui/) and [project detection](./packages/detect/) |
-| Tasks, skills, docs and MCP tools | [Pi agent, task graph and tool controls](./packages/core/) |
-| Login provider, domain, model and limits | [Go gateway](./gateway/) with a branded OAuth page, PKCE, short-lived tokens and streaming for OpenAI, Anthropic and OpenRouter |
+| **Pi-based agent loop** | Local coding agent with tools and dependency-ordered task graphs (`install` -> `configure` -> `verify` -> `report`), `.env` read fences, a secret vault, and a bash allowlist. |
+| **OAuth sign-in screen** | Customizable browser consent page with PKCE and OIDC so users sign in with your existing account system and get short-lived run tokens. |
+| **Deterministic framework detection** | Detects ecosystem, framework, and package manager before calling the model, saving tokens and loading only matching skills. |
+| **Interactive TUI** | Ink terminal UI showing a selectable plan of tasks and MCP editors before editing files, plus headless and JSON modes for CI. |
+| **LLM gateway proxy** | Self-hosted Go proxy for OpenAI, Anthropic, and OpenRouter that keeps your model keys server-side with per-IP/per-user rate limits and turn budgets. |
+| **MCP installers** | Connects your MCP server during setup and registers it in Claude Code, Codex, and Cursor while preserving existing editor configs. |
 
-## Try the template
+## Development
 
-Use Node.js 22.19+ and pnpm 10.34.5. A dry run with the bundled example skills works offline after installation.
+Requires Node.js 22.19+, pnpm 10.34.5, and Go 1.24+.
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm build:installer
-node packages/cli/dist/bin.js run --config ./template/collision.config.json --dir . --dry-run
+pnpm typecheck
+pnpm test
+(cd gateway && go test -race ./...)
 ```
 
-For an interactive install, omit `--dry-run`. Review project tasks and MCP editor targets before signing in. Claude Code and VS Code settings apply to this project. Cursor and Codex settings apply to your account on this machine. Use ↑/↓ to move and Space to toggle a task or editor. Selecting a task includes its prerequisites. Press Enter to install or Esc to cancel.
-
-## Running the Go Gateway
-
-Use Go 1.24+ and follow [the gateway setup](./SETUP.md#connect-the-hosted-service) to configure your domain, identity provider and model. Launch it from `gateway/` with `go run ./cmd/collision-gateway`.
-
-## Development
-
-Run `pnpm typecheck` and `pnpm test` at the root and `go test -race ./...` in `gateway/`. The npm package named `collision` belongs to another project. This build bundles the local workspaces into your installer.
+The public npm package named `collision` is unrelated. `pnpm build:installer` bundles the local workspace packages into `dist/installer/`.
 
 ## License
 
