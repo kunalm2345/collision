@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildAuthorizeUrl,
   checkBashCommand,
@@ -13,6 +13,7 @@ import {
   fetchAllowlistedDoc,
   filterSearchOutput,
   generatePkcePair,
+  installMcpIntoEditors,
   isPathBlockedForModelRead,
   planTaskWaves,
   redactSecretsInOutput,
@@ -610,5 +611,75 @@ describe('OAuth PKCE helper', () => {
     expect(out.omittedCount).toBe(1);
     expect(out.filtered).not.toContain('PRIVATE');
     expect(out.filtered).toContain('app.ts:1:ok');
+  });
+});
+
+describe('Interactive install plan', () => {
+  it('cancels before sign-in, tool connections, project changes or model calls', async () => {
+    const dir = makeTempDir();
+    const config = defineConfig({
+      vendor: { id: 'beacon', name: 'Beacon' },
+      auth: {
+        type: 'oauth-pkce',
+        clientId: 'beacon-cli',
+        authorizeUrl: 'https://example.org/authorize',
+        tokenUrl: 'https://example.org/token',
+      },
+      mcp: { servers: [{ id: 'docs', name: 'Docs', transport: 'http', url: 'https://example.org/mcp' }] },
+    });
+    const events: CollisionEvent[] = [];
+    const result = await runCollision(config, {
+      projectDir: dir,
+      runOAuth: true,
+      onEvent: event => events.push(event),
+      reviewPlan: async plan => {
+        expect(plan.items.map(row => row.id)).toEqual(expect.arrayContaining([
+          'task:install', 'task:configure', 'task:verify', 'task:report', 'editor:Claude Code', 'auth', 'servers',
+        ]));
+        return null;
+      },
+    });
+    expect(result.error).toBe('Setup cancelled');
+    expect(events.filter(event => event.type === 'phase').map(event => event.phase))
+      .toEqual(['detecting', 'loading_skills', 'error']);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it('only registers MCP for selected editors', () => {
+    const dir = makeTempDir();
+    fs.mkdirSync(path.join(dir, '.vscode'));
+    const servers = defineConfig({
+      vendor: { id: 'beacon', name: 'Beacon' },
+      mcp: { servers: [{ id: 'docs', name: 'Docs', transport: 'http', url: 'https://example.org/mcp' }] },
+    }).mcp.servers;
+    const results = installMcpIntoEditors(servers, dir, ['VS Code']);
+    expect(results.map(row => row.editor)).toEqual(['VS Code']);
+    expect(fs.existsSync(path.join(dir, '.vscode', 'mcp.json'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, '.mcp.json'))).toBe(false);
+  });
+
+  it('preserves existing Codex settings across repeated installs', () => {
+    const dir = makeTempDir();
+    const config = path.join(dir, 'config.toml');
+    const existing = '# keep\n[mcp_servers.other]\ncommand = "other"\n';
+    fs.writeFileSync(config, existing);
+    const servers = defineConfig({
+      vendor: { id: 'beacon', name: 'Beacon' },
+      mcp: { servers: [{ id: 'docs', name: 'Docs', url: 'https://example.org/mcp' }] },
+    }).mcp.servers;
+    vi.stubEnv('CODEX_HOME', dir);
+    try {
+      installMcpIntoEditors(servers, dir, []);
+      expect(fs.readFileSync(config, 'utf8')).toBe(existing);
+      installMcpIntoEditors(servers, dir, ['Codex']);
+      const updated = fs.readFileSync(config, 'utf8');
+      expect(updated).toContain(existing);
+      expect(updated).toContain('[mcp_servers.docs]');
+      expect(updated).toContain('https://example.org/mcp');
+      installMcpIntoEditors(servers, dir, ['Codex']);
+      expect(fs.readFileSync(config, 'utf8')).toBe(updated);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

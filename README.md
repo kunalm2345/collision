@@ -34,6 +34,8 @@ pnpm build:installer
 node packages/cli/dist/bin.js run --config ./template/collision.config.json --dir . --dry-run
 ```
 
+For an interactive install, omit `--dry-run`. Review project tasks and MCP editor targets before signing in. Claude Code and VS Code settings apply to this project. Cursor and Codex settings apply to your account on this machine. Use ↑/↓ to move and Space to toggle a task or editor. Selecting a task includes its prerequisites. Press Enter to install or Esc to cancel.
+
 ## Running the Go Gateway
 
 Use Go 1.24+ and follow [the gateway setup](./SETUP.md#connect-the-hosted-service) to configure your domain, identity provider and model. Launch it from `gateway/` with `go run ./cmd/collision-gateway`.

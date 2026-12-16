@@ -1,7 +1,8 @@
 import path from 'node:path';
 import { detectProject, type ProjectProfile } from '@collision/detect';
 import type { CollisionConfig } from '../config.js';
-import type { AskUserHandler, CollisionEventHandler } from '../events.js';
+import { reviewInstallation } from './review.js';
+import type { AskUserHandler, CollisionEventHandler, ReviewPlan } from '../events.js';
 import { runOAuthPkceLogin, type OAuthPkceLoginOptions } from '../auth/oauth-pkce.js';
 import {
   connectMcpServer,
@@ -30,6 +31,7 @@ export interface RunCollisionOptions {
   installEditorMcp?: boolean;
   onEvent?: CollisionEventHandler;
   askUser?: AskUserHandler;
+  reviewPlan?: ReviewPlan;
   signal?: AbortSignal;
 }
 
@@ -85,6 +87,19 @@ export async function runCollision(
         (options.runOAuth !== false &&
           !hasGatewayCredential &&
           Boolean(options.oauthOptions || process.stdout.isTTY)));
+
+    let tasks = config.prompts.tasks ?? defaultInstallTasks(config.vendor.name);
+    const registerEditors = options.installEditorMcp ?? config.mcp.installIntoEditors;
+    let editors: string[] | undefined;
+    if (options.reviewPlan && !options.dryRun) {
+      const selection = await reviewInstallation(
+        options.reviewPlan, config, tasks, available.map(skill => skill.id),
+        projectDir, shouldRunOAuth, registerEditors,
+      );
+      tasks = selection.tasks;
+      editors = selection.editors;
+    }
+    const waves = planTaskWaves(tasks);
 
     if (shouldRunOAuth && config.auth) {
       emit({
@@ -154,9 +169,6 @@ export async function runCollision(
       }
     }
 
-    const tasks = config.prompts.tasks ?? defaultInstallTasks(config.vendor.name);
-    const waves = planTaskWaves(tasks);
-
     if (options.dryRun) {
       const planMarkdown = [
         `# ${config.vendor.name} — Dry Run Plan`,
@@ -219,8 +231,8 @@ export async function runCollision(
       taskResults.push(...waveResults);
     }
 
-    if ((options.installEditorMcp ?? config.mcp.installIntoEditors) && config.mcp.servers.length) {
-      const installed = installMcpIntoEditors(config.mcp.servers, projectDir);
+    if (registerEditors && config.mcp.servers.length) {
+      const installed = installMcpIntoEditors(config.mcp.servers, projectDir, editors);
       for (const item of installed) {
         if (item.updated) {
           emit({

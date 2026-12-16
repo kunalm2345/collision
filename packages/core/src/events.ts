@@ -36,3 +36,23 @@ export interface AskUserPrompt {
 }
 
 export type AskUserHandler = (prompt: AskUserPrompt) => Promise<string>;
+
+/** A checked item is optional. Plain rows describe the rest of the plan. */
+export interface PlanItem {
+  id: string;
+  group: string;
+  label: string;
+  value?: string;
+  checked?: boolean;
+  editable?: boolean;
+  requires?: string[];
+}
+
+export interface InstallPlan {
+  title: string;
+  action: string;
+  items: PlanItem[];
+  validate?: (items: PlanItem[]) => string | undefined;
+}
+
+export type ReviewPlan = (plan: InstallPlan) => Promise<PlanItem[] | null>;

@@ -7,6 +7,7 @@ import type {
   RunCollisionOptions,
   RunCollisionResult,
 } from '@collision/core';
+import { PlanMenu, type PendingPlan } from './plan.js';
 import { runCollision } from '@collision/core';
 
 interface TaskRow {
@@ -36,6 +37,7 @@ function CollisionApp({ config, options, onComplete }: AppProps) {
   const [report, setReport] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [question, setQuestion] = useState<PendingQuestion | null>(null);
+  const [pendingPlan, setPendingPlan] = useState<PendingPlan | null>(null);
   const [draft, setDraft] = useState('');
 
   useInput(
@@ -144,6 +146,9 @@ function CollisionApp({ config, options, onComplete }: AppProps) {
       ...options,
       onEvent: handleEvent,
       askUser: options.askUser ?? askUser,
+      reviewPlan: options.reviewPlan ?? (plan => new Promise(resolve => {
+        setPendingPlan({ plan, resolve });
+      })),
     }).then((result) => {
       onComplete(result);
       setTimeout(() => exit(), 50);
@@ -155,84 +160,56 @@ function CollisionApp({ config, options, onComplete }: AppProps) {
   }, []);
 
   return (
-    <Box flexDirection="column" padding={1}>
-      <Box borderStyle="round" borderColor="cyan" paddingX={1} flexDirection="column">
-        <Text bold color="cyan">
-          {config.vendor.name} Installer · powered by Collision
-        </Text>
-        <Text dimColor>{config.vendor.tagline ?? phase}</Text>
-      </Box>
-
+    <Box flexDirection="column" paddingY={1} paddingX={2}>
+      <Text>
+        <Text color="cyan">┌  </Text>
+        <Text bold>{config.vendor.name} Installer</Text>
+        {config.vendor.id !== 'collision' && <Text dimColor>  powered by Collision</Text>}
+      </Text>
+      {config.vendor.tagline && <Text><Text dimColor>│  {config.vendor.tagline}</Text></Text>}
       {detected && (
-        <Box marginTop={1}>
-          <Text>
-            <Text bold>Detected: </Text>
-            <Text color="green">{detected}</Text>
-          </Text>
-        </Box>
+        <Text><Text color="green">◇  </Text><Text bold>Detected  </Text>{detected}</Text>
       )}
-
-      {tasks.length > 0 && (
-        <Box flexDirection="column" marginTop={1}>
-          {tasks.map((t) => (
+      <Text dimColor>│</Text>
+      {pendingPlan && (
+        <PlanMenu plan={pendingPlan.plan} resolve={items => {
+          setPendingPlan(null);
+          pendingPlan.resolve(items);
+        }} />
+      )}
+      {!pendingPlan && !report && !error && !tasks.length && <Text color="cyan">◆  {phase}</Text>}
+      {!pendingPlan && !error && tasks.length > 0 && (
+        <Box flexDirection="column">
+          {tasks.map(t => (
             <Text key={t.id}>
-              <Text
-                color={
-                  t.status === 'done'
-                    ? 'green'
-                    : t.status === 'error'
-                      ? 'red'
-                      : 'yellow'
-                }
-              >
-                {t.status === 'done' ? '[ok]' : t.status === 'error' ? '[err]' : '[..]'}
-              </Text>{' '}
+              <Text color={t.status === 'done' ? 'green' : 'cyan'}>
+                {t.status === 'done' ? '◇  ' : '◆  '}
+              </Text>
               {t.label}
-              {t.detail ? <Text dimColor> · {t.detail}</Text> : null}
+              {t.detail && <Text dimColor> · {t.detail}</Text>}
             </Text>
           ))}
         </Box>
       )}
-
       {question && (
-        <Box
-          marginTop={1}
-          borderStyle="single"
-          borderColor="yellow"
-          paddingX={1}
-          flexDirection="column"
-        >
-          <Text bold color="yellow">
-            Input needed: {question.prompt.question}
-          </Text>
+        <Box flexDirection="column">
+          <Text color="cyan" bold>◆  {question.prompt.question}</Text>
           <Text>
-            &gt; {question.prompt.secret ? '*'.repeat(draft.length) : draft}
+            <Text color="cyan">│  </Text>
+            {question.prompt.secret ? '*'.repeat(draft.length) : draft}
+            {!draft && <Text dimColor>{question.prompt.defaultValue}</Text>}
+            <Text color="cyan">▏</Text>
           </Text>
+          <Text dimColor>└  Enter continue · Ctrl+C cancel</Text>
         </Box>
       )}
-
-      {logs.length > 0 && (
-        <Box flexDirection="column" marginTop={1}>
-          {logs.map((line, i) => (
-            <Text key={i} dimColor>
-              {line}
-            </Text>
-          ))}
-        </Box>
-      )}
-
-      {error && (
-        <Box marginTop={1}>
-          <Text color="red">Error: {error}</Text>
-        </Box>
-      )}
-
+      {logs.map((line, index) => <Text key={index} dimColor>│  {line}</Text>)}
+      {error && <Text color={error === 'Setup cancelled' ? 'yellow' : 'red'}>└  {error}</Text>}
       {report && (
-        <Box marginTop={1} flexDirection="column">
-          <Text bold color="green">
-            Summary
-          </Text>
-          <Text>{report}</Text>
+        <Box flexDirection="column">
+          <Text dimColor>│</Text>
+          <Text color="green" bold>└  {options.dryRun ? 'Preview' : 'Summary'}</Text>
+          <Box paddingLeft={3}><Text>{report}</Text></Box>
         </Box>
       )}
     </Box>
